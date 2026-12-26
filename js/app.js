@@ -1,6 +1,6 @@
 const STORAGE_KEY = 'matanuzka_catalogo_v1';
 
-// Catálogo oficial de respaldo (se actualiza desde Supabase)
+// Catálogo oficial de respaldo (se actualiza automáticamente desde Supabase)
 let CATALOGO_TAREAS = [
   { id: 0,  tarea: 'SIN TAREA', area: 'General' },
   { id: 1,  tarea: 'Sembrar maíz', area: 'Campo' },
@@ -139,6 +139,20 @@ async function cargarDesdeSupabase() {
 window.cargarDesdeSupabase = cargarDesdeSupabase;
 
 async function guardarEnSupabase(nueva) {
+  // Validaciones a prueba de errores humanos
+  if (!nueva.tarea_id && nueva.tarea_id !== 0) {
+    alert('Selecciona una tarea válida del catálogo.');
+    return false;
+  }
+  if (!nueva.fecha) {
+    alert('Selecciona una fecha válida.');
+    return false;
+  }
+  if (nueva.fecha < todayISO()) {
+    const seguir = confirm(`La fecha (${nueva.fecha}) ya pasó. ¿Seguro que quieres guardarla así?`);
+    if (!seguir) return false;
+  }
+
   if (!hasSupabase()) {
     tasks.unshift({ ...nueva, id: crypto.randomUUID(), estado: 'Pendiente' });
     saveTasks();
@@ -225,112 +239,191 @@ document.querySelectorAll('.nav-btn').forEach(btn => {
   });
 });
 
-// Detector de tarea oficial por texto dictado
-function detectCatalogTask(lower) {
+// ==========================================
+// NORMALIZACIÓN Y PARSER A PRUEBA DE ERRORES
+// ==========================================
+function normalizeVoiceText(raw) {
+  let s = String(raw || '').trim();
+  s = s.replace(/[¿?¡!,;.]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+  const nums = {
+    'una': '1', 'uno': '1', 'dos': '2', 'tres': '3', 'cuatro': '4',
+    'cinco': '5', 'seis': '6', 'siete': '7', 'ocho': '8', 'nueve': '9',
+    'diez': '10', 'once': '11', 'doce': '12'
+  };
+
+  s = s.replace(
+    /\b(a las|tabla|corral|lote|potrero|fosa)\s+(una|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)\b/gi,
+    (_, pref, word) => `${pref} ${nums[word.toLowerCase()] || word}`
+  );
+
+  s = s.replace(/\b(\d{1,2})\s+y\s+media\b/gi, '$1:30');
+  s = s.replace(/\b(\d{1,2})\s+y\s+cuarto\b/gi, '$1:15');
+  s = s.replace(/\bmediod[ií]a\b/gi, '12:00');
+  s = s.replace(/\bmedianoche\b/gi, '00:00');
+
+  return s;
+}
+
+function stripAccents(str) {
+  return String(str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+function nextWeekdayISO(targetDay) {
+  const d = new Date();
+  let diff = targetDay - d.getDay();
+  if (diff <= 0) diff += 7;
+  d.setDate(d.getDate() + diff);
+  return d.toISOString().split('T')[0];
+}
+
+function detectCatalogTask(lowerNoAccents) {
   const rules = [
-    { id: 13, keys: ['chorizo', 'formar chorizo'] },
+    { id: 13, keys: ['chorizo', 'choriso', 'formar chorizo', 'pilas de estiercol', 'pila de estiercol'] },
     { id: 48, keys: ['fumigar corrales', 'fumigar corral'] },
     { id: 56, keys: ['fumigar establo'] },
-    { id: 9,  keys: ['fumigar', 'fumigación', 'fumigacion'] },
-    { id: 15, keys: ['cortar alfalfa', 'corte de alfalfa', 'corte alfalfa'] },
-    { id: 16, keys: ['juntar alfalfa'] },
-    { id: 17, keys: ['triturar alfalfa', 'ensilar alfalfa'] },
-    { id: 18, keys: ['transportar alfalfa'] },
+    { id: 9,  keys: ['fumigar', 'fumigacion', 'fumigar campo', 'fumigar tabla'] },
+    { id: 15, keys: ['cortar alfalfa', 'corte de alfalfa', 'corte alfalfa', 'segar alfalfa'] },
+    { id: 16, keys: ['juntar alfalfa', 'amontonar alfalfa'] },
+    { id: 17, keys: ['triturar alfalfa', 'ensilar alfalfa', 'picar alfalfa'] },
+    { id: 18, keys: ['transportar alfalfa', 'acarrear alfalfa', 'llevar alfalfa'] },
     { id: 19, keys: ['subir y pisar alfalfa', 'pisar alfalfa'] },
-    { id: 14, keys: ['ensilar maíz', 'ensilar maiz'] },
-    { id: 37, keys: ['triturar maíz', 'triturar maiz'] },
-    { id: 21, keys: ['transportar maíz', 'transportar maiz'] },
-    { id: 22, keys: ['subir y pisar maíz', 'pisar maíz', 'pisar maiz'] },
-    { id: 1,  keys: ['sembrar maíz', 'sembrar maiz', 'siembra de maíz'] },
-    { id: 2,  keys: ['avena', 'titrical', 'triticale'] },
+    { id: 14, keys: ['ensilar maiz', 'silo de maiz'] },
+    { id: 37, keys: ['triturar maiz', 'picar maiz'] },
+    { id: 21, keys: ['transportar maiz', 'acarrear maiz'] },
+    { id: 22, keys: ['subir y pisar maiz', 'pisar maiz'] },
+    { id: 1,  keys: ['sembrar maiz', 'siembra de maiz'] },
+    { id: 2,  keys: ['avena', 'titrical', 'triticale', 'tritical'] },
     { id: 3,  keys: ['sembrar alfalfa', 'siembra de alfalfa'] },
-    { id: 4,  keys: ['cintilla', 'tirar cintilla'] },
-    { id: 5,  keys: ['subsuelear', 'subsuelo'] },
+    { id: 4,  keys: ['cintilla', 'tirar cintilla', 'poner cintilla'] },
+    { id: 5,  keys: ['subsuelear', 'subsuelo', 'subsolear'] },
     { id: 26, keys: ['rastrear corrales', 'rastrear corral'] },
-    { id: 6,  keys: ['rastrear', 'rastreo'] },
-    { id: 7,  keys: ['cultivar', 'escardar'] },
-    { id: 8,  keys: ['sellar'] },
-    { id: 11, keys: ['tirar composta'] },
-    { id: 46, keys: ['trasladar composta'] },
-    { id: 12, keys: ['compostear', 'composta'] },
-    { id: 27, keys: ['juntar estiércol', 'juntar estiercol'] },
-    { id: 30, keys: ['trasladar estiércol', 'trasladar estiercol'] },
-    { id: 65, keys: ['tirar estiércol', 'tirar estiercol'] },
-    { id: 23, keys: ['pasturear'] },
-    { id: 29, keys: ['vaciar fosas', 'fosa'] },
-    { id: 31, keys: ['pichonear'] },
-    { id: 38, keys: ['tirar camas'] },
-    { id: 39, keys: ['peinar camas'] },
-    { id: 41, keys: ['moler pacas', 'paca'] },
+    { id: 6,  keys: ['rastrear', 'rastreo', 'rastra'] },
+    { id: 7,  keys: ['cultivar', 'escardar', 'escarda'] },
+    { id: 8,  keys: ['sellar', 'sellado'] },
+    { id: 11, keys: ['tirar composta', 'esparcir composta'] },
+    { id: 46, keys: ['trasladar composta', 'mover composta', 'llevar composta'] },
+    { id: 12, keys: ['compostear', 'composta', 'voltear composta'] },
+    { id: 27, keys: ['juntar estiercol', 'recoger estiercol'] },
+    { id: 30, keys: ['trasladar estiercol', 'mover estiercol', 'llevar estiercol'] },
+    { id: 65, keys: ['tirar estiercol', 'esparcir estiercol'] },
+    { id: 23, keys: ['pasturear', 'pastorear', 'pastoreo'] },
+    { id: 29, keys: ['vaciar fosas', 'vaciar fosa', 'fosa'] },
+    { id: 31, keys: ['pichonear', 'pichoneo'] },
+    { id: 38, keys: ['tirar camas', 'echar camas', 'poner camas'] },
+    { id: 39, keys: ['peinar camas', 'peinar cama'] },
+    { id: 41, keys: ['moler pacas', 'moler paca', 'paca'] },
     { id: 60, keys: ['moler cebada', 'cebada'] },
-    { id: 44, keys: ['trasladar ganado', 'ganado'] },
-    { id: 45, keys: ['trasladar pastura', 'pastura'] },
-    { id: 49, keys: ['nivelar', 'tieraa', 'tierra'] },
-    { id: 50, keys: ['recoger sobrantes', 'sobrantes'] },
-    { id: 51, keys: ['desbarar', 'desvarar'] },
-    { id: 52, keys: ['quesería', 'queseria'] },
-    { id: 58, keys: ['ordeña', 'ordeñar'] },
-    { id: 59, keys: ['podar pasto', 'podar'] },
-    { id: 62, keys: ['rellenar agujeros', 'agujeros'] },
-    { id: 64, keys: ['riego', 'regar'] },
+    { id: 44, keys: ['trasladar ganado', 'mover ganado', 'cambiar ganado', 'ganado'] },
+    { id: 45, keys: ['trasladar pastura', 'mover pastura', 'pastura'] },
+    { id: 49, keys: ['nivelar', 'tieraa', 'tierra', 'nivelacion'] },
+    { id: 50, keys: ['recoger sobrantes', 'sobrantes', 'sobrante'] },
+    { id: 51, keys: ['desbarar', 'desvarar', 'desvare'] },
+    { id: 52, keys: ['queseria'] },
+    { id: 58, keys: ['ordena', 'ordenar'] },
+    { id: 59, keys: ['podar pasto', 'podar', 'poda'] },
+    { id: 62, keys: ['rellenar agujeros', 'agujeros', 'baches', 'tapar hoyos'] },
+    { id: 64, keys: ['riego', 'regar', 'riegos'] },
     { id: 68, keys: ['tepetate'] },
     { id: 55, keys: ['varios'] }
   ];
 
   for (const rule of rules) {
-    if (rule.keys.some(k => lower.includes(k))) {
+    if (rule.keys.some(k => lowerNoAccents.includes(k))) {
       return CATALOGO_TAREAS.find(t => t.id === rule.id) || CATALOGO_TAREAS[0];
     }
   }
   return CATALOGO_TAREAS.find(t => t.id === 55) || CATALOGO_TAREAS[0];
 }
 
-// Parser inteligente de dictado
 function parseVoiceText(raw) {
-  const text = raw.trim();
-  const lower = text.toLowerCase();
-  const matched = detectCatalogTask(lower);
+  const original = String(raw || '').trim();
+  const text = normalizeVoiceText(original);
+  const lowerNoAccents = stripAccents(text);
+  const matched = detectCatalogTask(lowerNoAccents);
 
+  // 1. Rancho (tolerante a errores de dictado)
   let rancho = 'El Edén';
-  if (/(quesería|queseria)/.test(lower)) rancho = 'La Quesería';
-  else if (/(principal|matanuzka|matanusca|matanuska)/.test(lower)) rancho = 'Matanuzka Principal';
+  if (/(queseria|la queseria)/.test(lowerNoAccents)) {
+    rancho = 'La Quesería';
+  } else if (/(principal|matanuzka|matanusca|matanuska|matanuzca|la principal)/.test(lowerNoAccents)) {
+    rancho = 'Matanuzka Principal';
+  } else if (/(el eden|eden)/.test(lowerNoAccents)) {
+    rancho = 'El Edén';
+  }
 
+  // 2. Ubicación
   let ubicacion = '';
-  const ubMatch = text.match(/(tabla|corral|lote|potrero|fosa)\s+([a-z0-9-]+)/i);
-  if (ubMatch) ubicacion = `${ubMatch[1].charAt(0).toUpperCase() + ubMatch[1].slice(1)} ${ubMatch[2]}`;
-  else if (lower.includes('establo')) ubicacion = 'Establo';
+  const ubMatch = text.match(/\b(tabla|corral|corrales|lote|potrero|fosa|bodega|silo)\s*([a-z0-9-]+(?:\s*-\s*\d+)?)/i);
+  if (ubMatch) {
+    const tipo = ubMatch[1].charAt(0).toUpperCase() + ubMatch[1].slice(1).toLowerCase();
+    ubicacion = `${tipo} ${ubMatch[2].replace(/\s+/g, '')}`;
+  } else if (lowerNoAccents.includes('establo')) {
+    ubicacion = 'Establo';
+  } else if (lowerNoAccents.includes('composta')) {
+    ubicacion = 'Área de composta';
+  }
 
+  // 3. Prioridad
   let prioridad = 'Media';
-  if (/(urgente|alta|crític|critic)/.test(lower)) prioridad = 'Alta';
-  else if (/(baja|tranquilo|cuando se pueda)/.test(lower)) prioridad = 'Baja';
+  if (/(urgente|alta|critic|prioritario|inmediato|ahora mismo)/.test(lowerNoAccents)) {
+    prioridad = 'Alta';
+  } else if (/(baja|tranquilo|cuando se pueda|sin prisa)/.test(lowerNoAccents)) {
+    prioridad = 'Baja';
+  }
 
+  // 4. Fecha
   let fecha = todayISO();
-  if (lower.includes('mañana') && !lower.includes('de la mañana')) fecha = tomorrowISO();
-  else if (lower.match(/\bmañana\b/) && lower.includes('a las')) fecha = tomorrowISO();
+  if (/pasado manana/.test(lowerNoAccents)) {
+    const d = new Date();
+    d.setDate(d.getDate() + 2);
+    fecha = d.toISOString().split('T')[0];
+  } else if (/\bmanana\b/.test(lowerNoAccents) && !/de la manana/.test(lowerNoAccents)) {
+    fecha = tomorrowISO();
+  } else if (/el domingo|para el domingo/.test(lowerNoAccents)) fecha = nextWeekdayISO(0);
+  else if (/el lunes|para el lunes/.test(lowerNoAccents)) fecha = nextWeekdayISO(1);
+  else if (/el martes|para el martes/.test(lowerNoAccents)) fecha = nextWeekdayISO(2);
+  else if (/el miercoles|para el miercoles/.test(lowerNoAccents)) fecha = nextWeekdayISO(3);
+  else if (/el jueves|para el jueves/.test(lowerNoAccents)) fecha = nextWeekdayISO(4);
+  else if (/el viernes|para el viernes/.test(lowerNoAccents)) fecha = nextWeekdayISO(5);
+  else if (/el sabado|para el sabado/.test(lowerNoAccents)) fecha = nextWeekdayISO(6);
 
+  // 5. Hora (evita agarrar números de "Tabla 4" o "Corral 75")
   let hora = '06:00';
-  const timeMatch = lower.match(/a\s+las\s+(\d{1,2})(?::(\d{2}))?\s*(?:de\s+la\s+(mañana|tarde|noche)|am|pm|hrs|horas)?/i);
+  const timeMatch = lowerNoAccents.match(/\b(?:a las|a la|hora)\s+(\d{1,2})(?::(\d{2}))?\s*(?:de la (manana|tarde|noche)|am|pm|hrs|horas)?/i);
   if (timeMatch) {
     let h = parseInt(timeMatch[1], 10);
     const m = timeMatch[2] || '00';
     const periodo = (timeMatch[3] || '').toLowerCase();
+    const fullMatch = timeMatch[0].toLowerCase();
 
-    if ((periodo === 'tarde' || periodo === 'noche') && h < 12) {
+    if ((periodo === 'tarde' || periodo === 'noche' || fullMatch.includes('pm')) && h < 12) {
       h += 12;
-    } else if (periodo === 'mañana' && h === 12) {
+    } else if ((periodo === 'manana' || fullMatch.includes('am')) && h === 12) {
       h = 0;
     }
-    hora = `${String(Math.min(23, h)).padStart(2, '0')}:${m}`;
+
+    if (h >= 0 && h <= 23 && parseInt(m, 10) >= 0 && parseInt(m, 10) <= 59) {
+      hora = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    }
   }
 
+  // 6. Responsable (en cualquier posición de la frase)
   let responsable = 'Sin asignar';
-  const respMatch = text.match(/con\s+([A-ZÁÉÍÓÚÑa-záéíóúñ]+)/i);
-  if (respMatch) {
-    responsable = respMatch[1].charAt(0).toUpperCase() + respMatch[1].slice(1);
+  const respMatch = text.match(/\b(?:con|para|por|a cargo de|encargado)\s+([A-ZÁÉÍÓÚÑa-záéíóúñ]{2,})/i);
+  if (respMatch && !/^(el|la|los|las|urgente|alta|media|baja|hoy|manana)$/i.test(stripAccents(respMatch[1]))) {
+    const clean = respMatch[1];
+    responsable = clean.charAt(0).toUpperCase() + clean.slice(1).toLowerCase();
   } else {
-    const capMatch = text.match(/\b([A-ZÁÉÍÓÚÑ][a-záéíóúñ]{2,})\s*$/);
-    if (capMatch && !/(Tabla|Corral|Lote|Potrero|Fosa|Edén|Eden|Matanuzka|Matanusca|Quesería|Queseria|Alta|Media|Baja)/i.test(capMatch[1])) {
-      responsable = capMatch[1];
+    const excluidas = /^(tabla|corral|corrales|lote|potrero|fosa|bodega|silo|eden|matanuzka|matanusca|matanuska|matanuzca|queseria|establo|campo|alimentacion|ordena|composta|traslados|principal|alta|media|baja|urgente|hoy|manana|pasado|lunes|martes|miercoles|jueves|viernes|sabado|domingo|alfalfa|maiz|avena|estiercol|pacas|cebada|ganado|pastura|camas|riego|varios|pichonear|rastrear|fumigar|cortar|sembrar|moler|peinar|tirar|subir|pisar|vaciar|juntar|trasladar|nivelar|recoger|desbarar|podar|rellenar|tepetate)$/i;
+    const palabras = text.split(/\s+/);
+    for (let i = 1; i < palabras.length; i++) {
+      const limpia = palabras[i].replace(/[^A-ZÁÉÍÓÚÑa-záéíóúñ]/g, '');
+      const sinAc = stripAccents(limpia);
+      if (/^[A-ZÁÉÍÓÚÑ][a-záéíóúñ]{2,}$/.test(limpia) && !excluidas.test(sinAc)) {
+        responsable = limpia;
+        break;
+      }
     }
   }
 
@@ -343,7 +436,7 @@ function parseVoiceText(raw) {
     prioridad,
     fecha,
     hora,
-    notas: text
+    notas: original
   };
 }
 
