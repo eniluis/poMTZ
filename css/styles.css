@@ -368,3 +368,72 @@ input, select {
 .btn-logout:hover {
   background: rgba(220, 38, 38, 0.18);
 }
+/* Fix para móvil: evita que los selects e inputs se salgan de la tarjeta */
+html, body {
+  overflow-x: hidden;
+  max-width: 100%;
+}
+
+.card-form,
+.modal-card {
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.form-grid {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.form-grid label {
+  min-width: 0;
+  width: 100%;
+}
+
+.form-grid input,
+.form-grid select {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 768px) {
+  .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Da espacio extra abajo para que la barra inferior no tape el botón Guardar */
+  .main-content {
+    padding-bottom: 110px;
+  }
+
+  .card-form {
+    padding: 16px;
+  }
+}
+/* Fix del modal en móvil: scroll interno y ajuste al ancho */
+.modal {
+  align-items: center;
+  justify-content: center;
+  overflow-y: auto;
+}
+
+.modal-card {
+  width: 100%;
+  max-width: 520px;
+  max-height: 88vh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.modal-actions {
+  position: sticky;
+  bottom: -20px;
+  background: var(--surface);
+  padding: 12px 0 4px;
+  margin-top: 8px;
+  border-top: 1px solid var(--border);
+}

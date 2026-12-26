@@ -52,9 +52,6 @@ let CATALOGO_TAREAS = [
   { id: 68, tarea: 'Tepetate', area: 'Campo' }
 ].sort((a, b) => a.id - b.id);
 
-let RANCHOS = [];
-let TABLAS = [];
-
 const todayISO = () => new Date().toISOString().split('T')[0];
 const tomorrowISO = () => {
   const d = new Date();
@@ -69,10 +66,6 @@ let selectedDate = todayISO();
 const saveTasks = () => {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
 };
-
-// Auxiliar para obtener el nombre legible sin importar si la columna se llama nombre o nombre_rancho
-const getRanchoNombre = (r) => r?.nombre || r?.nombre_rancho || r?.descripcion || r?.id_rancho || 'Rancho';
-const getTablaNombre = (t) => t?.nombre || t?.nombre_tabla || t?.descripcion || t?.id_tabla || 'Tabla';
 
 // ==========================================
 // CONEXIÓN Y SINCRONIZACIÓN CON SUPABASE
@@ -89,48 +82,25 @@ async function cargarDesdeSupabase() {
   }
 
   try {
-    // 1. Catálogo oficial
+    // 1. Cargar catálogo oficial
     const { data: catData, error: catErr } = await window.supabaseClient
       .from('catalogo_actividades')
       .select('id, tarea, area')
       .eq('activo', true)
       .order('id', { ascending: true });
 
-    if (!catErr && catData?.length) {
+    if (!catErr && catData && catData.length) {
       CATALOGO_TAREAS = catData;
       populateCatalogSelect('mCatalogo', 'mArea');
       populateCatalogSelect('pCatalogo', 'pArea');
     }
 
-    // 2. Ranchos reales
-    const { data: ranchosData, error: rErr } = await window.supabaseClient
-      .from('ranchos')
-      .select('*');
-
-    if (!rErr && ranchosData?.length) {
-      RANCHOS = ranchosData;
-      populateRanchoSelects();
-    }
-
-    // 3. Tablas agrícolas reales
-    const { data: tablasData, error: tErr } = await window.supabaseClient
-      .from('tablas_agricolas')
-      .select('*');
-
-    if (!tErr && tablasData?.length) {
-      TABLAS = tablasData;
-      populateTablaSelect('mTabla', document.getElementById('mRancho')?.value);
-      populateTablaSelect('pTabla', document.getElementById('pRancho')?.value);
-    }
-
-    // 4. Programación diaria
+    // 2. Cargar programación diaria
     const { data: progData, error: progErr } = await window.supabaseClient
       .from('programacion_actividades')
       .select(`
         id,
         actividad_id,
-        rancho_id,
-        tabla_id,
         ubicacion_texto,
         fecha,
         hora,
@@ -145,26 +115,20 @@ async function cargarDesdeSupabase() {
 
     if (progErr) throw progErr;
 
-    tasks = (progData || []).map((row) => {
-      const ranchoObj = RANCHOS.find(r => r.id_rancho === row.rancho_id);
-      const tablaObj = TABLAS.find(t => t.id_tabla === row.tabla_id);
-      return {
-        id: row.id,
-        tarea_id: row.actividad_id,
-        tarea: row.catalogo_actividades?.tarea || 'Sin nombre',
-        area: row.catalogo_actividades?.area || 'General',
-        rancho_id: row.rancho_id || '',
-        rancho: ranchoObj ? getRanchoNombre(ranchoObj) : (row.rancho_id || 'Matanuzka'),
-        tabla_id: row.tabla_id || '',
-        tabla: tablaObj ? getTablaNombre(tablaObj) : '',
-        ubicacion: row.ubicacion_texto || (tablaObj ? getTablaNombre(tablaObj) : 'Por definir'),
-        prioridad: row.prioridad,
-        fecha: row.fecha,
-        hora: (row.hora || '06:00').slice(0, 5),
-        notas: row.notas || row.texto_dictado || '',
-        estado: row.estado
-      };
-    });
+    tasks = (progData || []).map((row) => ({
+      id: row.id,
+      tarea_id: row.actividad_id,
+      tarea: row.catalogo_actividades?.tarea || 'Sin nombre',
+      area: row.catalogo_actividades?.area || 'General',
+      rancho: 'Matanuzka',
+      ubicacion: row.ubicacion_texto || 'Por definir',
+      responsable: 'Por asignar',
+      prioridad: row.prioridad,
+      fecha: row.fecha,
+      hora: (row.hora || '06:00').slice(0, 5),
+      notas: row.notas || row.texto_dictado || '',
+      estado: row.estado
+    }));
 
     saveTasks();
     renderAll();
@@ -173,6 +137,8 @@ async function cargarDesdeSupabase() {
     renderAll();
   }
 }
+
+window.cargarDesdeSupabase = cargarDesdeSupabase;
 
 async function guardarEnSupabase(nueva) {
   if (!hasSupabase()) {
@@ -184,9 +150,7 @@ async function guardarEnSupabase(nueva) {
 
   const payload = {
     actividad_id: Number(nueva.tarea_id),
-    rancho_id: nueva.rancho_id || null,
-    tabla_id: nueva.tabla_id || null,
-    ubicacion_texto: nueva.ubicacion || null,
+    ubicacion_texto: `${nueva.rancho ? nueva.rancho + ' · ' : ''}${nueva.ubicacion || 'Por definir'}`,
     fecha: nueva.fecha,
     hora: nueva.hora || '06:00',
     prioridad: nueva.prioridad || 'Media',
@@ -218,7 +182,9 @@ async function actualizarEstadoSupabase(id, nuevoEstado) {
     .update({ estado: nuevoEstado })
     .eq('id', id);
 
-  if (error) console.error('Error al actualizar estado en Supabase:', error);
+  if (error) {
+    console.error('Error al actualizar estado en Supabase:', error);
+  }
 }
 
 async function eliminarEnSupabase(id) {
@@ -228,11 +194,13 @@ async function eliminarEnSupabase(id) {
     .delete()
     .eq('id', id);
 
-  if (error) console.error('Error al eliminar en Supabase:', error);
+  if (error) {
+    console.error('Error al eliminar en Supabase:', error);
+  }
 }
 
 // ==========================================
-// SELECTORES DINÁMICOS (Catálogo, Ranchos, Tablas)
+// UI Y CATÁLOGO
 // ==========================================
 function populateCatalogSelect(selectId, areaInputId) {
   const sel = document.getElementById(selectId);
@@ -247,42 +215,6 @@ function populateCatalogSelect(selectId, areaInputId) {
   const first = CATALOGO_TAREAS[0];
   if (first) document.getElementById(areaInputId).value = first.area;
 }
-
-function populateRanchoSelects() {
-  const options = RANCHOS.map(
-    r => `<option value="${r.id_rancho}">${getRanchoNombre(r)}</option>`
-  ).join('');
-
-  const mRancho = document.getElementById('mRancho');
-  const pRancho = document.getElementById('pRancho');
-  const fRancho = document.getElementById('filterRancho');
-
-  if (mRancho) {
-    mRancho.innerHTML = options;
-    mRancho.onchange = () => populateTablaSelect('mTabla', mRancho.value);
-  }
-  if (pRancho) {
-    pRancho.innerHTML = options;
-    pRancho.onchange = () => populateTablaSelect('pTabla', pRancho.value);
-  }
-  if (fRancho) {
-    fRancho.innerHTML = `<option value="">Todos los ranchos</option>` + options;
-  }
-}
-
-function populateTablaSelect(selectId, ranchoId) {
-  const sel = document.getElementById(selectId);
-  if (!sel) return;
-
-  const filtradas = ranchoId
-    ? TABLAS.filter(t => !t.id_rancho || t.id_rancho === ranchoId)
-    : TABLAS;
-
-  sel.innerHTML =
-    `<option value="">— No aplica (Establo / General) —</option>` +
-    filtradas.map(t => `<option value="${t.id_tabla}">${getTablaNombre(t)}</option>`).join('');
-}
-
 populateCatalogSelect('mCatalogo', 'mArea');
 populateCatalogSelect('pCatalogo', 'pArea');
 
@@ -359,16 +291,15 @@ function detectCatalogTask(lower) {
   return CATALOGO_TAREAS.find(t => t.id === 55) || CATALOGO_TAREAS[0];
 }
 
-// Parser inteligente de dictado
+// Parser inteligente de dictado (hora corregida)
 function parseVoiceText(raw) {
   const text = raw.trim();
   const lower = text.toLowerCase();
   const matched = detectCatalogTask(lower);
 
-  // Intentar empatar rancho real por nombre
-  let rancho_id = RANCHOS[0]?.id_rancho || '';
-  const foundRancho = RANCHOS.find(r => lower.includes(getRanchoNombre(r).toLowerCase()));
-  if (foundRancho) rancho_id = foundRancho.id_rancho;
+  let rancho = 'El Edén';
+  if (lower.includes('quesería') || lower.includes('queseria')) rancho = 'La Quesería';
+  else if (lower.includes('principal') || lower.includes('matanuzka')) rancho = 'Matanuzka Principal';
 
   let ubicacion = '';
   const ubMatch = text.match(/(tabla|corral|lote|potrero|fosa)\s+([a-z0-9-]+)/i);
@@ -380,14 +311,23 @@ function parseVoiceText(raw) {
   else if (/(baja|tranquilo|cuando se pueda)/.test(lower)) prioridad = 'Baja';
 
   let fecha = todayISO();
-  if (lower.includes('mañana')) fecha = tomorrowISO();
+  if (lower.includes('mañana') && !lower.includes('de la mañana')) fecha = tomorrowISO();
+  else if (lower.match(/\bmañana\b/) && lower.includes('a las')) fecha = tomorrowISO();
 
   let hora = '06:00';
-  const timeMatch = lower.match(/(\d{1,2})(?::(\d{2}))?\s*(?:am|pm|hrs|horas)?/);
-  if (lower.includes('a las') && timeMatch) {
-    const h = String(Math.min(23, parseInt(timeMatch[1], 10))).padStart(2, '0');
+  const timeMatch = lower.match(/a\s+las\s+(\d{1,2})(?::(\d{2}))?\s*(?:de\s+la\s+(mañana|tarde|noche)|am|pm|hrs|horas)?/i);
+  if (timeMatch) {
+    let h = parseInt(timeMatch[1], 10);
     const m = timeMatch[2] || '00';
-    hora = `${h}:${m}`;
+    const periodo = (timeMatch[3] || '').toLowerCase();
+
+    if ((periodo === 'tarde' || periodo === 'noche') && h < 12) {
+      h += 12;
+    } else if (periodo === 'mañana' && h === 12) {
+      h = 0;
+    }
+
+    hora = `${String(Math.min(23, h)).padStart(2, '0')}:${m}`;
   }
 
   let responsable = 'Sin asignar';
@@ -397,7 +337,7 @@ function parseVoiceText(raw) {
   return {
     tarea_id: matched.id,
     area: matched.area,
-    rancho_id,
+    rancho,
     ubicacion,
     responsable,
     prioridad,
@@ -410,10 +350,7 @@ function parseVoiceText(raw) {
 function openPreview(parsed) {
   document.getElementById('pCatalogo').value = parsed.tarea_id;
   document.getElementById('pArea').value = parsed.area;
-  if (parsed.rancho_id && document.getElementById('pRancho')) {
-    document.getElementById('pRancho').value = parsed.rancho_id;
-    populateTablaSelect('pTabla', parsed.rancho_id);
-  }
+  document.getElementById('pRancho').value = parsed.rancho;
   document.getElementById('pUbicacion').value = parsed.ubicacion;
   document.getElementById('pResponsable').value = parsed.responsable;
   document.getElementById('pPrioridad').value = parsed.prioridad;
@@ -434,8 +371,7 @@ document.getElementById('previewForm').addEventListener('submit', async e => {
     tarea_id: cat.id,
     tarea: cat.tarea,
     area: cat.area,
-    rancho_id: document.getElementById('pRancho').value,
-    tabla_id: document.getElementById('pTabla')?.value || '',
+    rancho: document.getElementById('pRancho').value,
     ubicacion: document.getElementById('pUbicacion').value || 'Por definir',
     responsable: document.getElementById('pResponsable').value || 'Sin asignar',
     prioridad: document.getElementById('pPrioridad').value,
@@ -506,8 +442,7 @@ document.getElementById('manualForm').addEventListener('submit', async e => {
     tarea_id: cat.id,
     tarea: cat.tarea,
     area: cat.area,
-    rancho_id: document.getElementById('mRancho').value,
-    tabla_id: document.getElementById('mTabla')?.value || '',
+    rancho: document.getElementById('mRancho').value,
     ubicacion: document.getElementById('mUbicacion').value || 'Por definir',
     responsable: document.getElementById('mResponsable').value || 'Sin asignar',
     prioridad: document.getElementById('mPrioridad').value,
@@ -556,7 +491,7 @@ function renderTaskCard(t) {
       <div class="task-meta">
         <span class="badge badge-${t.prioridad}">${t.prioridad}</span>
         <span class="badge badge-cat">${t.area}</span>
-        <span>📍 ${t.rancho}${t.ubicacion ? ' · ' + t.ubicacion : ''}</span>
+        <span>📍 ${t.ubicacion}</span>
         <span>📅 ${t.fecha} · ${t.hora}</span>
         ${t.notas ? `<span>📝 ${t.notas}</span>` : ''}
       </div>
@@ -584,13 +519,13 @@ function renderStats() {
 
 function renderList() {
   const q = document.getElementById('filterSearch').value.toLowerCase();
-  const r = document.getElementById('filterRancho').value;
+  const r = document.getElementById('filterRancho').value.toLowerCase();
   const a = document.getElementById('filterArea').value;
   const p = document.getElementById('filterPrioridad').value;
 
   const filtered = tasks.filter(t =>
-    (!q || `${t.tarea_id} ${t.tarea} ${t.area} ${t.rancho} ${t.ubicacion} ${t.notas}`.toLowerCase().includes(q)) &&
-    (!r || t.rancho_id === r || t.rancho === r) &&
+    (!q || `${t.tarea_id} ${t.tarea} ${t.area} ${t.ubicacion} ${t.notas}`.toLowerCase().includes(q)) &&
+    (!r || `${t.rancho} ${t.ubicacion}`.toLowerCase().includes(r)) &&
     (!a || t.area === a) &&
     (!p || t.prioridad === p)
   );
@@ -648,8 +583,8 @@ document.getElementById('nextMonth').onclick = () => { calDate.setMonth(calDate.
 
 // Exportar CSV UTF-8 para Excel
 function exportCsv() {
-  const headers = ['ID Tarea','Tarea','Área','Rancho','Tabla/Ubicación','Prioridad','Fecha','Hora','Estado','Notas'];
-  const rows = tasks.map(t => [t.tarea_id, t.tarea, t.area, t.rancho, t.ubicacion, t.prioridad, t.fecha, t.hora, t.estado, t.notas || '']
+  const headers = ['ID Tarea','Tarea','Área','Ubicación','Prioridad','Fecha','Hora','Estado','Notas'];
+  const rows = tasks.map(t => [t.tarea_id, t.tarea, t.area, t.ubicacion, t.prioridad, t.fecha, t.hora, t.estado, t.notas || '']
     .map(v => `"${String(v).replace(/"/g, '""')}"`).join(','));
   const csv = '\uFEFF' + [headers.join(','), ...rows].join('\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
