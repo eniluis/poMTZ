@@ -82,7 +82,6 @@ async function cargarDesdeSupabase() {
   }
 
   try {
-    // 1. Cargar catálogo oficial
     const { data: catData, error: catErr } = await window.supabaseClient
       .from('catalogo_actividades')
       .select('id, tarea, area')
@@ -95,7 +94,6 @@ async function cargarDesdeSupabase() {
       populateCatalogSelect('pCatalogo', 'pArea');
     }
 
-    // 2. Cargar programación diaria
     const { data: progData, error: progErr } = await window.supabaseClient
       .from('programacion_actividades')
       .select(`
@@ -182,9 +180,7 @@ async function actualizarEstadoSupabase(id, nuevoEstado) {
     .update({ estado: nuevoEstado })
     .eq('id', id);
 
-  if (error) {
-    console.error('Error al actualizar estado en Supabase:', error);
-  }
+  if (error) console.error('Error al actualizar estado en Supabase:', error);
 }
 
 async function eliminarEnSupabase(id) {
@@ -194,9 +190,7 @@ async function eliminarEnSupabase(id) {
     .delete()
     .eq('id', id);
 
-  if (error) {
-    console.error('Error al eliminar en Supabase:', error);
-  }
+  if (error) console.error('Error al eliminar en Supabase:', error);
 }
 
 // ==========================================
@@ -291,15 +285,15 @@ function detectCatalogTask(lower) {
   return CATALOGO_TAREAS.find(t => t.id === 55) || CATALOGO_TAREAS[0];
 }
 
-// Parser inteligente de dictado (hora corregida)
+// Parser inteligente de dictado
 function parseVoiceText(raw) {
   const text = raw.trim();
   const lower = text.toLowerCase();
   const matched = detectCatalogTask(lower);
 
   let rancho = 'El Edén';
-  if (lower.includes('quesería') || lower.includes('queseria')) rancho = 'La Quesería';
-  else if (lower.includes('principal') || lower.includes('matanuzka')) rancho = 'Matanuzka Principal';
+  if (/(quesería|queseria)/.test(lower)) rancho = 'La Quesería';
+  else if (/(principal|matanuzka|matanusca|matanuska)/.test(lower)) rancho = 'Matanuzka Principal';
 
   let ubicacion = '';
   const ubMatch = text.match(/(tabla|corral|lote|potrero|fosa)\s+([a-z0-9-]+)/i);
@@ -326,13 +320,19 @@ function parseVoiceText(raw) {
     } else if (periodo === 'mañana' && h === 12) {
       h = 0;
     }
-
     hora = `${String(Math.min(23, h)).padStart(2, '0')}:${m}`;
   }
 
   let responsable = 'Sin asignar';
   const respMatch = text.match(/con\s+([A-ZÁÉÍÓÚÑa-záéíóúñ]+)/i);
-  if (respMatch) responsable = respMatch[1].charAt(0).toUpperCase() + respMatch[1].slice(1);
+  if (respMatch) {
+    responsable = respMatch[1].charAt(0).toUpperCase() + respMatch[1].slice(1);
+  } else {
+    const capMatch = text.match(/\b([A-ZÁÉÍÓÚÑ][a-záéíóúñ]{2,})\s*$/);
+    if (capMatch && !/(Tabla|Corral|Lote|Potrero|Fosa|Edén|Eden|Matanuzka|Matanusca|Quesería|Queseria|Alta|Media|Baja)/i.test(capMatch[1])) {
+      responsable = capMatch[1];
+    }
+  }
 
   return {
     tarea_id: matched.id,
@@ -358,6 +358,8 @@ function openPreview(parsed) {
   document.getElementById('pHora').value = parsed.hora;
   document.getElementById('pNotas').value = parsed.notas;
   document.getElementById('previewModal').classList.remove('hidden');
+  const card = document.querySelector('#previewModal .modal-card');
+  if (card) card.scrollTop = 0;
 }
 
 const closeModal = () => document.getElementById('previewModal').classList.add('hidden');
