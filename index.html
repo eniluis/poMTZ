@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Matanuzka · Programación de Actividades</title>
+
+  <!-- Configuración PWA -->
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#0f2b36" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Matanuzka" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Panel lateral (Escritorio) -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-badge">M</div>
+        <div>
+          <h1>Matanuzka</h1>
+          <span>Programación</span>
+        </div>
+      </div>
+
+      <nav class="nav-links">
+        <button class="nav-btn active" data-view="lista">
+          <span>🌾</span> Actividades
+        </button>
+        <button class="nav-btn" data-view="calendario">
+          <span>📅</span> Calendario
+        </button>
+        <button class="nav-btn" data-view="nueva">
+          <span>➕</span> Nueva Manual
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button id="btnExportCsv" class="btn-secondary full-width">
+          ⬇️ Exportar CSV (Excel)
+        </button>
+      </div>
+    </aside>
+
+    <!-- Contenido principal -->
+    <main class="main-content">
+      <header class="topbar">
+        <div>
+          <h2 id="viewTitle">Actividades</h2>
+          <p id="viewSubtitle" class="subtitle">Catálogo oficial de Campo, Establo, Alimentación y Traslados</p>
+        </div>
+        <button id="btnExportCsvMobile" class="btn-secondary mobile-only">CSV</button>
+      </header>
+
+      <!-- Módulo de Voz -->
+      <section class="voice-card" id="voiceCard">
+        <div class="voice-main">
+          <button id="btnMic" class="mic-btn" title="Toca para dictar">
+            🎤
+          </button>
+          <div class="voice-info">
+            <strong id="micStatus">Toca el micrófono para dictar una actividad</strong>
+            <p id="micTranscript">
+              Ej: "Cortar alfalfa en El Edén tabla 4 mañana a las 7 con Pedro prioridad alta"
+            </p>
+          </div>
+        </div>
+        <div class="sim-chips">
+          <span class="sim-label">Pruebas rápidas:</span>
+          <button class="chip" data-sim="Cortar alfalfa en El Edén tabla 4 mañana a las 7 con Pedro prioridad alta">Cortar alfalfa (#15)</button>
+          <button class="chip" data-sim="Formar chorizos de estiércol en El Edén hoy a las 8 con Juan prioridad media">Chorizos estiércol (#13)</button>
+          <button class="chip" data-sim="Peinar camas en establo hoy a las 6 con Luis prioridad alta">Peinar camas (#39)</button>
+          <button class="chip" data-sim="Moler pacas en alimentación mañana a las 6:30 con Carlos prioridad alta">Moler pacas (#41)</button>
+        </div>
+      </section>
+
+      <!-- VISTA: LISTA -->
+      <section id="view-lista" class="view active">
+        <div class="stats-grid" id="statsGrid"></div>
+
+        <div class="filters-bar">
+          <input type="text" id="filterSearch" placeholder="Buscar por ID, tarea, tabla o responsable..." />
+          <select id="filterRancho">
+            <option value="">Todos los ranchos</option>
+            <option value="El Edén">El Edén</option>
+            <option value="La Quesería">La Quesería</option>
+            <option value="Matanuzka Principal">Matanuzka Principal</option>
+          </select>
+          <select id="filterArea">
+            <option value="">Todas las áreas</option>
+            <option value="Campo">Campo</option>
+            <option value="Establo">Establo</option>
+            <option value="Alimentación">Alimentación</option>
+            <option value="Ordeña">Ordeña</option>
+            <option value="Quesería">Quesería</option>
+            <option value="Composta">Composta</option>
+            <option value="Traslados">Traslados</option>
+          </select>
+          <select id="filterPrioridad">
+            <option value="">Todas las prioridades</option>
+            <option value="Alta">Alta</option>
+            <option value="Media">Media</option>
+            <option value="Baja">Baja</option>
+          </select>
+        </div>
+
+        <div id="tasksList" class="tasks-list"></div>
+      </section>
+
+      <!-- VISTA: CALENDARIO -->
+      <section id="view-calendario" class="view">
+        <div class="calendar-header">
+          <button id="prevMonth" class="btn-secondary">◀</button>
+          <h3 id="calendarMonthLabel">Diciembre 2026</h3>
+          <button id="nextMonth" class="btn-secondary">▶</button>
+        </div>
+        <div class="calendar-weekdays">
+          <div>Dom</div><div>Lun</div><div>Mar</div><div>Mié</div><div>Jue</div><div>Vie</div><div>Sáb</div>
+        </div>
+        <div id="calendarGrid" class="calendar-grid"></div>
+        <div id="calendarDayTasks" class="day-tasks-panel"></div>
+      </section>
+
+      <!-- VISTA: NUEVA MANUAL -->
+      <section id="view-nueva" class="view">
+        <form id="manualForm" class="card-form">
+          <h3>Programar actividad del catálogo</h3>
+          <div class="form-grid">
+            <label class="full">
+              Tarea oficial (ID · Tarea · Área)
+              <select id="mCatalogo" required></select>
+            </label>
+            <label>
+              Área (automática)
+              <input type="text" id="mArea" readonly />
+            </label>
+            <label>
+              Rancho
+              <select id="mRancho">
+                <option value="El Edén">El Edén</option>
+                <option value="La Quesería">La Quesería</option>
+                <option value="Matanuzka Principal">Matanuzka Principal</option>
+              </select>
+            </label>
+            <label>
+              Tabla / Corral / Ubicación
+              <input type="text" id="mUbicacion" placeholder="Ej. Tabla 4, Corral 75" />
+            </label>
+            <label>
+              Responsable / Operador
+              <input type="text" id="mResponsable" placeholder="Ej. Pedro, Juan, Carlos" />
+            </label>
+            <label>
+              Prioridad
+              <select id="mPrioridad">
+                <option value="Media">Media</option>
+                <option value="Alta">Alta</option>
+                <option value="Baja">Baja</option>
+              </select>
+            </label>
+            <label>
+              Fecha
+              <input type="date" id="mFecha" required />
+            </label>
+            <label>
+              Hora
+              <input type="time" id="mHora" value="06:00" />
+            </label>
+            <label class="full">
+              Notas adicionales
+              <input type="text" id="mNotas" placeholder="Detalles, implemento, dosis, etc." />
+            </label>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn-primary">Guardar actividad</button>
+          </div>
+        </form>
+      </section>
+    </main>
+
+    <!-- Navegación inferior (Móvil) -->
+    <nav class="bottom-nav">
+      <button class="nav-btn active" data-view="lista">🌾<span>Actividades</span></button>
+      <button class="nav-btn" data-view="calendario">📅<span>Calendario</span></button>
+      <button class="nav-btn" data-view="nueva">➕<span>Nueva</span></button>
+    </nav>
+  </div>
+
+  <!-- Modal de vista previa de dictado por voz -->
+  <div id="previewModal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Confirmar actividad dictada</h3>
+        <button id="closeModal" class="btn-icon">✕</button>
+      </div>
+      <form id="previewForm" class="form-grid">
+        <label class="full">
+          Tarea detectada en catálogo
+          <select id="pCatalogo" required></select>
+        </label>
+        <label>
+          Área
+          <input type="text" id="pArea" readonly />
+        </label>
+        <label>
+          Rancho
+          <select id="pRancho">
+            <option value="El Edén">El Edén</option>
+            <option value="La Quesería">La Quesería</option>
+            <option value="Matanuzka Principal">Matanuzka Principal</option>
+          </select>
+        </label>
+        <label>
+          Tabla / Corral / Ubicación
+          <input type="text" id="pUbicacion" />
+        </label>
+        <label>
+          Responsable
+          <input type="text" id="pResponsable" />
+        </label>
+        <label>
+          Prioridad
+          <select id="pPrioridad">
+            <option value="Alta">Alta</option>
+            <option value="Media">Media</option>
+            <option value="Baja">Baja</option>
+          </select>
+        </label>
+        <label>
+          Fecha
+          <input type="date" id="pFecha" required />
+        </label>
+        <label>
+          Hora
+          <input type="time" id="pHora" />
+        </label>
+        <label class="full">
+          Texto dictado / Notas
+          <input type="text" id="pNotas" />
+        </label>
+        <div class="full modal-actions">
+          <button type="button" id="cancelPreview" class="btn-secondary">Cancelar</button>
+          <button type="submit" class="btn-primary">Agregar al programa</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+ <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/config.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
