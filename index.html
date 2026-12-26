@@ -20,7 +20,30 @@
   <link rel="stylesheet" href="css/styles.css" />
 </head>
 <body>
-  <div class="app-shell">
+  <!-- Pantalla de Login -->
+  <div id="loginOverlay" class="login-overlay">
+    <div class="login-card">
+      <div class="login-brand">
+        <div class="brand-badge">M</div>
+        <h2>Matanuzka</h2>
+        <p>Programación de Actividades</p>
+      </div>
+      <form id="loginForm" class="login-form">
+        <label>
+          Usuario o Nombre
+          <input type="text" id="loginUsuario" required placeholder="Ej. admin o Juan" autocomplete="username" />
+        </label>
+        <label>
+          PIN
+          <input type="password" id="loginPin" required inputmode="numeric" placeholder="••••" autocomplete="current-password" />
+        </label>
+        <p id="loginError" class="login-error"></p>
+        <button type="submit" id="loginSubmitBtn" class="btn-primary full-width">Entrar</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="app-shell locked">
     <!-- Panel lateral (Escritorio) -->
     <aside class="sidebar">
       <div class="brand">
@@ -44,8 +67,12 @@
       </nav>
 
       <div class="sidebar-footer">
+        <div id="currentUserLabel" class="user-pill">Sin sesión</div>
         <button id="btnExportCsv" class="btn-secondary full-width">
           ⬇️ Exportar CSV (Excel)
+        </button>
+        <button id="btnLogout" class="btn-logout full-width">
+          🚪 Cerrar sesión
         </button>
       </div>
     </aside>
@@ -254,8 +281,10 @@
     </div>
   </div>
 
- <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="js/config.js"></script>
-  <script src="js/app.js"></script>
+  <!-- Scripts -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="js/config.js"></script>
+<script src="js/auth.js"></script>
+<script src="js/app.js"></script>
 </body>
 </html>
