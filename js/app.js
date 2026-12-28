@@ -52,6 +52,8 @@ let CATALOGO_TAREAS = [
   { id: 68, tarea: 'Tepetate', area: 'Campo' }
 ].sort((a, b) => a.id - b.id);
 
+let CATALOGO_TRACTORES = [];
+
 const todayISO = () => new Date().toISOString().split('T')[0];
 const tomorrowISO = () => {
   const d = new Date();
@@ -74,6 +76,38 @@ function hasSupabase() {
   return Boolean(window.supabaseClient);
 }
 
+async function cargarTractores() {
+  if (!hasSupabase()) return;
+  try {
+    const { data, error } = await window.supabaseClient
+      .from('tractores')
+      .select('id_tractor, modelo, serie, id_rancho_base, estatus_operativo')
+      .eq('estatus_operativo', 'ACTIVO')
+      .order('id_tractor', { ascending: true });
+
+    if (error) throw error;
+    CATALOGO_TRACTORES = data || [];
+    populateTractorSelect('mTractor');
+    populateTractorSelect('pTractor');
+  } catch (err) {
+    console.warn('No se pudo cargar la tabla tractores:', err.message);
+  }
+}
+
+function populateTractorSelect(selectId, ranchoFiltro = '') {
+  const sel = document.getElementById(selectId);
+  if (!sel) return;
+  const lista = ranchoFiltro
+    ? CATALOGO_TRACTORES.filter(t => t.id_rancho_base === ranchoFiltro)
+    : CATALOGO_TRACTORES;
+
+  sel.innerHTML =
+    '<option value="">— Sin tractor —</option>' +
+    lista.map(t =>
+      `<option value="${t.id_tractor}">${t.id_tractor} · ${t.modelo} (${t.id_rancho_base})</option>`
+    ).join('');
+}
+
 async function cargarDesdeSupabase() {
   if (!hasSupabase()) {
     console.warn('window.supabaseClient no encontrado. Revisa js/config.js.');
@@ -82,6 +116,7 @@ async function cargarDesdeSupabase() {
   }
 
   try {
+    // 1. Cargar catálogo oficial
     const { data: catData, error: catErr } = await window.supabaseClient
       .from('catalogo_actividades')
       .select('id, tarea, area')
@@ -94,11 +129,16 @@ async function cargarDesdeSupabase() {
       populateCatalogSelect('pCatalogo', 'pArea');
     }
 
+    // 2. Cargar tractores activos
+    await cargarTractores();
+
+    // 3. Cargar programación diaria
     const { data: progData, error: progErr } = await window.supabaseClient
       .from('programacion_actividades')
       .select(`
         id,
         actividad_id,
+        tractor_id,
         ubicacion_texto,
         fecha,
         hora,
@@ -116,6 +156,7 @@ async function cargarDesdeSupabase() {
     tasks = (progData || []).map((row) => ({
       id: row.id,
       tarea_id: row.actividad_id,
+      tractor_id: row.tractor_id || null,
       tarea: row.catalogo_actividades?.tarea || 'Sin nombre',
       area: row.catalogo_actividades?.area || 'General',
       rancho: 'Matanuzka',
@@ -139,7 +180,6 @@ async function cargarDesdeSupabase() {
 window.cargarDesdeSupabase = cargarDesdeSupabase;
 
 async function guardarEnSupabase(nueva) {
-  // Validaciones a prueba de errores humanos
   if (!nueva.tarea_id && nueva.tarea_id !== 0) {
     alert('Selecciona una tarea válida del catálogo.');
     return false;
@@ -162,6 +202,7 @@ async function guardarEnSupabase(nueva) {
 
   const payload = {
     actividad_id: Number(nueva.tarea_id),
+    tractor_id: nueva.tractor_id || null,
     ubicacion_texto: `${nueva.rancho ? nueva.rancho + ' · ' : ''}${nueva.ubicacion || 'Por definir'}`,
     fecha: nueva.fecha,
     hora: nueva.hora || '06:00',
@@ -342,7 +383,7 @@ function parseVoiceText(raw) {
   const lowerNoAccents = stripAccents(text);
   const matched = detectCatalogTask(lowerNoAccents);
 
-  // 1. Rancho (tolerante a errores de dictado)
+  // 1. Rancho
   let rancho = 'El Edén';
   if (/(queseria|la queseria)/.test(lowerNoAccents)) {
     rancho = 'La Quesería';
@@ -352,9 +393,9 @@ function parseVoiceText(raw) {
     rancho = 'El Edén';
   }
 
-  // 2. Ubicación
+  // 2. Ubicación (evita capturar palabras como "de", "del", "den", "en")
   let ubicacion = '';
-  const ubMatch = text.match(/\b(tabla|corral|corrales|lote|potrero|fosa|bodega|silo)\s*([a-z0-9-]+(?:\s*-\s*\d+)?)/i);
+  const ubMatch = text.match(/\b(tabla|corral|corrales|lote|potrero|fosa|bodega|silo)\s+(?!de\b|del\b|den\b|en\b|el\b|la\b)([a-z0-9-]+(?:\s*-\s*\d+)?)/i);
   if (ubMatch) {
     const tipo = ubMatch[1].charAt(0).toUpperCase() + ubMatch[1].slice(1).toLowerCase();
     ubicacion = `${tipo} ${ubMatch[2].replace(/\s+/g, '')}`;
@@ -388,7 +429,7 @@ function parseVoiceText(raw) {
   else if (/el viernes|para el viernes/.test(lowerNoAccents)) fecha = nextWeekdayISO(5);
   else if (/el sabado|para el sabado/.test(lowerNoAccents)) fecha = nextWeekdayISO(6);
 
-  // 5. Hora (evita agarrar números de "Tabla 4" o "Corral 75")
+  // 5. Hora
   let hora = '06:00';
   const timeMatch = lowerNoAccents.match(/\b(?:a las|a la|hora)\s+(\d{1,2})(?::(\d{2}))?\s*(?:de la (manana|tarde|noche)|am|pm|hrs|horas)?/i);
   if (timeMatch) {
@@ -431,6 +472,7 @@ function parseVoiceText(raw) {
     tarea_id: matched.id,
     area: matched.area,
     rancho,
+    tractor_id: '',
     ubicacion,
     responsable,
     prioridad,
@@ -444,6 +486,9 @@ function openPreview(parsed) {
   document.getElementById('pCatalogo').value = parsed.tarea_id;
   document.getElementById('pArea').value = parsed.area;
   document.getElementById('pRancho').value = parsed.rancho;
+  if (document.getElementById('pTractor')) {
+    document.getElementById('pTractor').value = parsed.tractor_id || '';
+  }
   document.getElementById('pUbicacion').value = parsed.ubicacion;
   document.getElementById('pResponsable').value = parsed.responsable;
   document.getElementById('pPrioridad').value = parsed.prioridad;
@@ -467,6 +512,7 @@ document.getElementById('previewForm').addEventListener('submit', async e => {
     tarea: cat.tarea,
     area: cat.area,
     rancho: document.getElementById('pRancho').value,
+    tractor_id: document.getElementById('pTractor')?.value || null,
     ubicacion: document.getElementById('pUbicacion').value || 'Por definir',
     responsable: document.getElementById('pResponsable').value || 'Sin asignar',
     prioridad: document.getElementById('pPrioridad').value,
@@ -538,6 +584,7 @@ document.getElementById('manualForm').addEventListener('submit', async e => {
     tarea: cat.tarea,
     area: cat.area,
     rancho: document.getElementById('mRancho').value,
+    tractor_id: document.getElementById('mTractor')?.value || null,
     ubicacion: document.getElementById('mUbicacion').value || 'Por definir',
     responsable: document.getElementById('mResponsable').value || 'Sin asignar',
     prioridad: document.getElementById('mPrioridad').value,
@@ -580,12 +627,20 @@ async function deleteTask(id) {
 function renderTaskCard(t) {
   const div = document.createElement('div');
   div.className = `task-card ${t.estado === 'Completada' ? 'done' : ''}`;
+  const tractorObj = t.tractor_id
+    ? CATALOGO_TRACTORES.find(tr => tr.id_tractor === t.tractor_id)
+    : null;
+  const tractorLabel = tractorObj
+    ? `${tractorObj.id_tractor} · ${tractorObj.modelo}`
+    : t.tractor_id;
+
   div.innerHTML = `
     <div>
       <h4>#${t.tarea_id} · ${t.tarea}</h4>
       <div class="task-meta">
         <span class="badge badge-${t.prioridad}">${t.prioridad}</span>
         <span class="badge badge-cat">${t.area}</span>
+        ${t.tractor_id ? `<span class="badge badge-cat">🚜 ${tractorLabel}</span>` : ''}
         <span>📍 ${t.ubicacion}</span>
         <span>📅 ${t.fecha} · ${t.hora}</span>
         ${t.notas ? `<span>📝 ${t.notas}</span>` : ''}
@@ -619,7 +674,7 @@ function renderList() {
   const p = document.getElementById('filterPrioridad').value;
 
   const filtered = tasks.filter(t =>
-    (!q || `${t.tarea_id} ${t.tarea} ${t.area} ${t.ubicacion} ${t.notas}`.toLowerCase().includes(q)) &&
+    (!q || `${t.tarea_id} ${t.tarea} ${t.area} ${t.tractor_id || ''} ${t.ubicacion} ${t.notas}`.toLowerCase().includes(q)) &&
     (!r || `${t.rancho} ${t.ubicacion}`.toLowerCase().includes(r)) &&
     (!a || t.area === a) &&
     (!p || t.prioridad === p)
@@ -678,8 +733,8 @@ document.getElementById('nextMonth').onclick = () => { calDate.setMonth(calDate.
 
 // Exportar CSV UTF-8 para Excel
 function exportCsv() {
-  const headers = ['ID Tarea','Tarea','Área','Ubicación','Prioridad','Fecha','Hora','Estado','Notas'];
-  const rows = tasks.map(t => [t.tarea_id, t.tarea, t.area, t.ubicacion, t.prioridad, t.fecha, t.hora, t.estado, t.notas || '']
+  const headers = ['ID Tarea','Tarea','Área','Tractor','Ubicación','Prioridad','Fecha','Hora','Estado','Notas'];
+  const rows = tasks.map(t => [t.tarea_id, t.tarea, t.area, t.tractor_id || '', t.ubicacion, t.prioridad, t.fecha, t.hora, t.estado, t.notas || '']
     .map(v => `"${String(v).replace(/"/g, '""')}"`).join(','));
   const csv = '\uFEFF' + [headers.join(','), ...rows].join('\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
