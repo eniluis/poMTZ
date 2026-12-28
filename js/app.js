@@ -285,6 +285,8 @@ document.querySelectorAll('.nav-btn').forEach(btn => {
 // ==========================================
 function normalizeVoiceText(raw) {
   let s = String(raw || '').trim();
+  // Corrige errores comunes del dictado de voz
+  s = s.replace(/\bcontractor\b/gi, 'con tractor');
   s = s.replace(/[¿?¡!,;.]+/g, ' ').replace(/\s+/g, ' ').trim();
 
   const nums = {
@@ -377,6 +379,35 @@ function detectCatalogTask(lowerNoAccents) {
   return CATALOGO_TAREAS.find(t => t.id === 55) || CATALOGO_TAREAS[0];
 }
 
+function detectTractor(lowerNoAccents, rancho) {
+  if (!CATALOGO_TRACTORES.length) return '';
+
+  // Limpia espacios y guiones para que "5415a" coincida con "5415-A"
+  const compactText = lowerNoAccents.replace(/[\s-]+/g, '');
+  const ranchoKey = rancho.includes('Edén')
+    ? 'EDEN'
+    : rancho.includes('Principal')
+      ? 'MATANUZKA'
+      : '';
+
+  let candidatos = CATALOGO_TRACTORES.filter((t) => {
+    const idClean = stripAccents(t.id_tractor || '').replace(/[\s-]+/g, '');
+    const serieClean = stripAccents(t.serie || '').replace(/[\s-]+/g, '');
+    if (idClean && compactText.includes(idClean)) return true;
+    if (serieClean && serieClean.length >= 3 && compactText.includes(serieClean)) return true;
+    return false;
+  });
+
+  if (candidatos.length) {
+    const delRancho = ranchoKey
+      ? candidatos.find((t) => t.id_rancho_base === ranchoKey)
+      : null;
+    return (delRancho || candidatos[0]).id_tractor;
+  }
+
+  return '';
+}
+
 function parseVoiceText(raw) {
   const original = String(raw || '').trim();
   const text = normalizeVoiceText(original);
@@ -393,7 +424,10 @@ function parseVoiceText(raw) {
     rancho = 'El Edén';
   }
 
-  // 2. Ubicación (evita capturar palabras como "de", "del", "den", "en")
+  // 2. Tractor (autodetección por id_tractor o serie)
+  const tractor_id = detectTractor(lowerNoAccents, rancho);
+
+  // 3. Ubicación (evita capturar palabras como "de", "del", "den", "en")
   let ubicacion = '';
   const ubMatch = text.match(/\b(tabla|corral|corrales|lote|potrero|fosa|bodega|silo)\s+(?!de\b|del\b|den\b|en\b|el\b|la\b)([a-z0-9-]+(?:\s*-\s*\d+)?)/i);
   if (ubMatch) {
@@ -405,7 +439,7 @@ function parseVoiceText(raw) {
     ubicacion = 'Área de composta';
   }
 
-  // 3. Prioridad
+  // 4. Prioridad
   let prioridad = 'Media';
   if (/(urgente|alta|critic|prioritario|inmediato|ahora mismo)/.test(lowerNoAccents)) {
     prioridad = 'Alta';
@@ -413,7 +447,7 @@ function parseVoiceText(raw) {
     prioridad = 'Baja';
   }
 
-  // 4. Fecha
+  // 5. Fecha
   let fecha = todayISO();
   if (/pasado manana/.test(lowerNoAccents)) {
     const d = new Date();
@@ -429,7 +463,7 @@ function parseVoiceText(raw) {
   else if (/el viernes|para el viernes/.test(lowerNoAccents)) fecha = nextWeekdayISO(5);
   else if (/el sabado|para el sabado/.test(lowerNoAccents)) fecha = nextWeekdayISO(6);
 
-  // 5. Hora
+  // 6. Hora
   let hora = '06:00';
   const timeMatch = lowerNoAccents.match(/\b(?:a las|a la|hora)\s+(\d{1,2})(?::(\d{2}))?\s*(?:de la (manana|tarde|noche)|am|pm|hrs|horas)?/i);
   if (timeMatch) {
@@ -449,14 +483,14 @@ function parseVoiceText(raw) {
     }
   }
 
-  // 6. Responsable (en cualquier posición de la frase)
+  // 7. Responsable (en cualquier posición de la frase)
   let responsable = 'Sin asignar';
   const respMatch = text.match(/\b(?:con|para|por|a cargo de|encargado)\s+([A-ZÁÉÍÓÚÑa-záéíóúñ]{2,})/i);
-  if (respMatch && !/^(el|la|los|las|urgente|alta|media|baja|hoy|manana)$/i.test(stripAccents(respMatch[1]))) {
+  if (respMatch && !/^(el|la|los|las|tractor|urgente|alta|media|baja|hoy|manana)$/i.test(stripAccents(respMatch[1]))) {
     const clean = respMatch[1];
     responsable = clean.charAt(0).toUpperCase() + clean.slice(1).toLowerCase();
   } else {
-    const excluidas = /^(tabla|corral|corrales|lote|potrero|fosa|bodega|silo|eden|matanuzka|matanusca|matanuska|matanuzca|queseria|establo|campo|alimentacion|ordena|composta|traslados|principal|alta|media|baja|urgente|hoy|manana|pasado|lunes|martes|miercoles|jueves|viernes|sabado|domingo|alfalfa|maiz|avena|estiercol|pacas|cebada|ganado|pastura|camas|riego|varios|pichonear|rastrear|fumigar|cortar|sembrar|moler|peinar|tirar|subir|pisar|vaciar|juntar|trasladar|nivelar|recoger|desbarar|podar|rellenar|tepetate)$/i;
+    const excluidas = /^(tabla|corral|corrales|lote|potrero|fosa|bodega|silo|tractor|eden|matanuzka|matanusca|matanuska|matanuzca|queseria|establo|campo|alimentacion|ordena|composta|traslados|principal|alta|media|baja|urgente|hoy|manana|pasado|lunes|martes|miercoles|jueves|viernes|sabado|domingo|alfalfa|maiz|avena|estiercol|pacas|cebada|ganado|pastura|camas|riego|varios|pichonear|rastrear|fumigar|cortar|sembrar|moler|peinar|tirar|subir|pisar|vaciar|juntar|trasladar|nivelar|recoger|desbarar|podar|rellenar|tepetate)$/i;
     const palabras = text.split(/\s+/);
     for (let i = 1; i < palabras.length; i++) {
       const limpia = palabras[i].replace(/[^A-ZÁÉÍÓÚÑa-záéíóúñ]/g, '');
@@ -472,7 +506,7 @@ function parseVoiceText(raw) {
     tarea_id: matched.id,
     area: matched.area,
     rancho,
-    tractor_id: '',
+    tractor_id,
     ubicacion,
     responsable,
     prioridad,
