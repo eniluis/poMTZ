@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Matanuzka · Mis Actividades</title>
+  <meta name="theme-color" content="#0f172a" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --ink: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #2563eb;
+      --gold: #f59e0b;
+      --mint: #10b981;
+      --danger: #ef4444;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      min-height: 100vh;
+    }
+    .container { max-width: 560px; margin: 0 auto; padding: 20px 16px 40px; }
+
+    .topbar {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 18px; gap: 10px;
+    }
+    .topbar h2 { margin: 0; font-size: 20px; }
+    .topbar span { font-size: 12px; color: var(--gold); font-weight: 700; }
+    .btn-salir {
+      background: transparent; color: #fca5a5;
+      border: 1px solid rgba(252,165,165,0.35);
+      padding: 8px 12px; border-radius: 10px; font-size: 12px; font-weight: 700;
+      cursor: pointer;
+    }
+
+    .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 16px; }
+    .tab-btn {
+      padding: 10px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--card); color: var(--muted); font-weight: 700;
+      cursor: pointer; font-family: inherit;
+    }
+    .tab-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+    .task-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-left: 5px solid var(--gold);
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 12px;
+    }
+    .task-card.en-proceso { border-left-color: var(--accent); }
+    .task-card.detenida { border-left-color: var(--danger); }
+    .task-card.done { border-left-color: var(--mint); opacity: 0.85; }
+
+    .task-card h3 { margin: 0 0 8px; font-size: 17px; }
+    .meta { display: flex; flex-wrap: wrap; gap: 8px; font-size: 13px; color: var(--muted); margin-bottom: 10px; }
+    .pill {
+      padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700;
+      background: rgba(255,255,255,0.08); color: #fff;
+    }
+    .pill-Alta { background: rgba(239,68,68,0.2); color: #fca5a5; }
+    .pill-Media { background: rgba(245,158,11,0.2); color: #fcd34d; }
+    .pill-Baja { background: rgba(16,185,129,0.2); color: #6ee7b7; }
+
+    .time-log {
+      background: rgba(15, 23, 42, 0.55);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 12px;
+      color: #cbd5e1;
+      margin-bottom: 12px;
+      line-height: 1.6;
+    }
+    .time-log strong { color: #fff; }
+    .stop-reason { color: #fca5a5; }
+
+    .actions-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .actions-row.single { grid-template-columns: 1fr; }
+
+    .btn-act {
+      width: 100%; padding: 12px; border-radius: 10px; border: none;
+      font-family: inherit; font-weight: 800; font-size: 14px; cursor: pointer;
+    }
+    .btn-start { background: var(--gold); color: var(--bg); }
+    .btn-finish { background: var(--mint); color: #fff; }
+    .btn-stop { background: var(--danger); color: #fff; }
+    .btn-resume { background: var(--accent); color: #fff; }
+    .empty { text-align: center; color: var(--muted); padding: 36px 12px; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div>
+        <h2 id="helloName">Cargando...</h2>
+        <span>Mis actividades asignadas</span>
+      </div>
+      <button id="btnSalir" class="btn-salir">Cerrar sesión</button>
+    </header>
+
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="pendientes">Activas / Hoy</button>
+      <button class="tab-btn" data-tab="completadas">Terminadas</button>
+    </div>
+
+    <div id="myTasks"></div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/config.js"></script>
+  <script>
+    const AUTH_KEY = 'matanuzka_auth_session';
+    let session = null;
+    try {
+      session = JSON.parse(localStorage.getItem(AUTH_KEY) || 'null');
+    } catch {
+      session = null;
+    }
+
+    // Si no tiene sesión válida de empleado, regresa al login principal
+    if (!session || session.tipo !== 'empleado') {
+      window.location.href = 'index.html';
+    }
+
+    document.getElementById('helloName').textContent = `Hola, ${session.nombre}`;
+
+    document.getElementById('btnSalir').addEventListener('click', () => {
+      localStorage.removeItem(AUTH_KEY);
+      window.location.href = 'index.html';
+    });
+
+    let currentTab = 'pendientes';
+    let myTasks = [];
+
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        currentTab = btn.dataset.tab;
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b === btn));
+        renderMyTasks();
+      });
+    });
+
+    function fmtHora(iso) {
+      if (!iso) return '';
+      return new Date(iso).toLocaleString('es-MX', {
+        day: '2-digit', month: '2-digit',
+        hour: '2-digit', minute: '2-digit'
+      });
+    }
+
+    function calcDuracion(inicioIso, finIso) {
+      if (!inicioIso) return '';
+      const start = new Date(inicioIso).getTime();
+      const end = finIso ? new Date(finIso).getTime() : Date.now();
+      const mins = Math.max(0, Math.round((end - start) / 60000));
+      const h = Math.floor(mins / 60);
+      const m = mins % 60;
+      return h > 0 ? `${h}h ${m}m` : `${m}m`;
+    }
+
+    async function cargarMisTareas() {
+      const container = document.getElementById('myTasks');
+      container.innerHTML = '<div class="empty">Cargando tus actividades...</div>';
+
+      // Filtra por empleado_id o por nombre exacto en responsable
+      const { data, error } = await window.supabaseClient
+        .from('programacion_actividades')
+        .select(`
+          id,
+          actividad_id,
+          tractor_id,
+          ubicacion_texto,
+          fecha,
+          hora,
+          prioridad,
+          estado,
+          notas,
+          responsable,
+          empleado_id,
+          fecha_inicio,
+          fecha_fin,
+          fecha_detenido,
+          motivo_detencion,
+          catalogo_actividades ( tarea, area )
+        `)
+        .or(`empleado_id.eq.${session.id},responsable.ilike.${session.nombre}`)
+        .order('fecha', { ascending: true })
+        .order('hora', { ascending: true });
+
+      if (error) {
+        container.innerHTML = `<div class="empty">Error al cargar: ${error.message}</div>`;
+        return;
+      }
+
+      myTasks = data || [];
+      renderMyTasks();
+    }
+
+    function renderMyTasks() {
+      const container = document.getElementById('myTasks');
+      const list = myTasks.filter(t =>
+        currentTab === 'completadas' ? t.estado === 'Completada' : t.estado !== 'Completada'
+      );
+
+      if (!list.length) {
+        container.innerHTML = `<div class="empty">${
+          currentTab === 'completadas'
+            ? 'Aún no tienes actividades terminadas.'
+            : 'No tienes actividades activas asignadas.'
+        }</div>`;
+        return;
+      }
+
+      container.innerHTML = list.map(t => {
+        const cardClass = t.estado === 'Completada'
+          ? 'done'
+          : t.estado === 'En proceso'
+            ? 'en-proceso'
+            : t.estado === 'Detenida'
+              ? 'detenida'
+              : '';
+
+        const timeLines = [];
+        if (t.fecha_inicio) {
+          timeLines.push(`<div><strong>Inicio:</strong> ${fmtHora(t.fecha_inicio)}</div>`);
+        }
+        if (t.fecha_detenido && t.estado === 'Detenida') {
+          timeLines.push(`<div class="stop-reason"><strong>Detenida:</strong> ${fmtHora(t.fecha_detenido)}${t.motivo_detencion ? ` — ${t.motivo_detencion}` : ''}</div>`);
+        }
+        if (t.fecha_fin) {
+          timeLines.push(`<div><strong>Terminada:</strong> ${fmtHora(t.fecha_fin)} · <strong>Total:</strong> ${calcDuracion(t.fecha_inicio, t.fecha_fin)}</div>`);
+        } else if (t.fecha_inicio && t.estado === 'En proceso') {
+          timeLines.push(`<div><strong>Tiempo transcurrido:</strong> ${calcDuracion(t.fecha_inicio)}</div>`);
+        }
+
+        let actionsHtml = '';
+        if (t.estado === 'Pendiente') {
+          actionsHtml = `<div class="actions-row single">
+            <button class="btn-act btn-start" onclick="iniciar('${t.id}')">Iniciar ▶</button>
+          </div>`;
+        } else if (t.estado === 'En proceso') {
+          actionsHtml = `<div class="actions-row">
+            <button class="btn-act btn-stop" onclick="detener('${t.id}')">Se detuvo ⏸</button>
+            <button class="btn-act btn-finish" onclick="terminar('${t.id}')">Terminar ✓</button>
+          </div>`;
+        } else if (t.estado === 'Detenida') {
+          actionsHtml = `<div class="actions-row single">
+            <button class="btn-act btn-resume" onclick="reanudar('${t.id}')">Reanudar actividad ▶</button>
+          </div>`;
+        }
+
+        return `
+          <div class="task-card ${cardClass}">
+            <h3>#${t.actividad_id} · ${t.catalogo_actividades?.tarea || 'Actividad'}</h3>
+            <div class="meta">
+              <span class="pill pill-${t.prioridad}">${t.prioridad}</span>
+              <span class="pill">${t.estado}</span>
+              ${t.tractor_id ? `<span class="pill">🚜 ${t.tractor_id}</span>` : ''}
+              <span>📍 ${t.ubicacion_texto || 'Por definir'}</span>
+              <span>📅 ${t.fecha} · ${(t.hora || '06:00').slice(0,5)}</span>
+              ${t.notas ? `<span>📝 ${t.notas}</span>` : ''}
+            </div>
+            ${timeLines.length ? `<div class="time-log">${timeLines.join('')}</div>` : ''}
+            ${actionsHtml}
+          </div>
+        `;
+      }).join('');
+    }
+
+    window.iniciar = async (id) => {
+      const { error } = await window.supabaseClient
+        .from('programacion_actividades')
+        .update({
+          estado: 'En proceso',
+          fecha_inicio: new Date().toISOString()
+        })
+        .eq('id', id);
+
+      if (error) return alert('Error al iniciar: ' + error.message);
+      await cargarMisTareas();
+    };
+
+    window.detener = async (id) => {
+      const motivo = prompt('¿Por qué se detuvo? (opcional, ej. falla mecánica, lluvia, sin diésel):') || null;
+      const { error } = await window.supabaseClient
+        .from('programacion_actividades')
+        .update({
+          estado: 'Detenida',
+          fecha_detenido: new Date().toISOString(),
+          motivo_detencion: motivo
+        })
+        .eq('id', id);
+
+      if (error) return alert('Error al registrar detención: ' + error.message);
+      await cargarMisTareas();
+    };
+
+    window.reanudar = async (id) => {
+      const { error } = await window.supabaseClient
+        .from('programacion_actividades')
+        .update({ estado: 'En proceso' })
+        .eq('id', id);
+
+      if (error) return alert('Error al reanudar: ' + error.message);
+      await cargarMisTareas();
+    };
+
+    window.terminar = async (id) => {
+      const { error } = await window.supabaseClient
+        .from('programacion_actividades')
+        .update({
+          estado: 'Completada',
+          fecha_fin: new Date().toISOString()
+        })
+        .eq('id', id);
+
+      if (error) return alert('Error al terminar: ' + error.message);
+      await cargarMisTareas();
+    };
+
+    cargarMisTareas();
+  </script>
+</body>
+</html>

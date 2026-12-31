@@ -139,6 +139,7 @@ async function cargarDesdeSupabase() {
         id,
         actividad_id,
         tractor_id,
+        responsable,
         ubicacion_texto,
         fecha,
         hora,
@@ -161,7 +162,7 @@ async function cargarDesdeSupabase() {
       area: row.catalogo_actividades?.area || 'General',
       rancho: 'Matanuzka',
       ubicacion: row.ubicacion_texto || 'Por definir',
-      responsable: 'Por asignar',
+      responsable: row.responsable || 'Por asignar',
       prioridad: row.prioridad,
       fecha: row.fecha,
       hora: (row.hora || '06:00').slice(0, 5),
@@ -203,6 +204,7 @@ async function guardarEnSupabase(nueva) {
   const payload = {
     actividad_id: Number(nueva.tarea_id),
     tractor_id: nueva.tractor_id || null,
+    responsable: (nueva.responsable && nueva.responsable !== 'Sin asignar') ? nueva.responsable : null,
     ubicacion_texto: `${nueva.rancho ? nueva.rancho + ' · ' : ''}${nueva.ubicacion || 'Por definir'}`,
     fecha: nueva.fecha,
     hora: nueva.hora || '06:00',
@@ -677,6 +679,7 @@ function renderTaskCard(t) {
         ${t.tractor_id ? `<span class="badge badge-cat">🚜 ${tractorLabel}</span>` : ''}
         <span>📍 ${t.ubicacion}</span>
         <span>📅 ${t.fecha} · ${t.hora}</span>
+        ${t.responsable && t.responsable !== 'Por asignar' ? `<span>👤 ${t.responsable}</span>` : ''}
         ${t.notas ? `<span>📝 ${t.notas}</span>` : ''}
       </div>
     </div>
@@ -708,7 +711,7 @@ function renderList() {
   const p = document.getElementById('filterPrioridad').value;
 
   const filtered = tasks.filter(t =>
-    (!q || `${t.tarea_id} ${t.tarea} ${t.area} ${t.tractor_id || ''} ${t.ubicacion} ${t.notas}`.toLowerCase().includes(q)) &&
+    (!q || `${t.tarea_id} ${t.tarea} ${t.area} ${t.tractor_id || ''} ${t.ubicacion} ${t.responsable || ''} ${t.notas}`.toLowerCase().includes(q)) &&
     (!r || `${t.rancho} ${t.ubicacion}`.toLowerCase().includes(r)) &&
     (!a || t.area === a) &&
     (!p || t.prioridad === p)
@@ -767,8 +770,8 @@ document.getElementById('nextMonth').onclick = () => { calDate.setMonth(calDate.
 
 // Exportar CSV UTF-8 para Excel
 function exportCsv() {
-  const headers = ['ID Tarea','Tarea','Área','Tractor','Ubicación','Prioridad','Fecha','Hora','Estado','Notas'];
-  const rows = tasks.map(t => [t.tarea_id, t.tarea, t.area, t.tractor_id || '', t.ubicacion, t.prioridad, t.fecha, t.hora, t.estado, t.notas || '']
+  const headers = ['ID Tarea','Tarea','Área','Tractor','Responsable','Ubicación','Prioridad','Fecha','Hora','Estado','Notas'];
+  const rows = tasks.map(t => [t.tarea_id, t.tarea, t.area, t.tractor_id || '', t.responsable || '', t.ubicacion, t.prioridad, t.fecha, t.hora, t.estado, t.notas || '']
     .map(v => `"${String(v).replace(/"/g, '""')}"`).join(','));
   const csv = '\uFEFF' + [headers.join(','), ...rows].join('\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });

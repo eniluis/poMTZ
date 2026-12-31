@@ -1,4 +1,4 @@
-const CACHE_NAME = 'matanuzka-pwa-v11';
+const CACHE_NAME = 'matanuzka-pwa-12';
 const ASSETS = [
   './',
   './index.html',
